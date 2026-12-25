@@ -1,180 +1,251 @@
+/*
+ * Bank Account Management System
+ * Course: 26GE005 - Problem Solving Using C
+ * Demonstrates structures, arrays, functions, pointers, validation and binary files.
+ */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+
 #define MAX_ACCOUNTS 100
 #define NAME_LEN 50
-#define MIN_BALANCE 500
+#define DATA_FILE "accounts.dat"
+#define TEMP_FILE "accounts.tmp"
+#define MIN_BALANCE 500L
 #define MAX_AMOUNT 10000000L
 #define FIRST_ACC_NO 1001
+
 struct Account {
     int accNo;
     char name[NAME_LEN];
-    long balance;          /* whole rupees */
+    long balance;
 };
-/* Reads one line. Stops the program safely if input ends. */
-void readLine(char *text, int size)
-{
+
+static struct Account accounts[MAX_ACCOUNTS];
+static int accountCount = 0;
+
+void readLine(const char *prompt, char *text, size_t size) {
     int ch;
-    if (fgets(text, size, stdin) == NULL) {
-        printf("\nInput closed. Exiting.\n");
+    printf("%s", prompt);
+    if (fgets(text, (int)size, stdin) == NULL) {
+        printf("\nInput ended. Exiting safely.\n");
         exit(0);
     }
     if (strchr(text, '\n') == NULL) {
-        while ((ch = getchar()) != '\n' && ch != EOF);
+        while ((ch = getchar()) != '\n' && ch != EOF) { }
     }
     text[strcspn(text, "\n")] = '\0';
 }
-/* Keeps asking until a whole number in the range is typed */
-long readNumber(const char *prompt, long min, long max)
-{
-    char line[64], extra;
+
+long readLong(const char *prompt, long min, long max) {
+    char line[100], extra;
     long value;
     while (1) {
-        printf("%s", prompt);
-        readLine(line, sizeof line);
+        readLine(prompt, line, sizeof line);
         if (sscanf(line, "%ld %c", &value, &extra) == 1 &&
             value >= min && value <= max) {
             return value;
         }
-        printf("Please enter a number from %ld to %ld.\n", min, max);
+        printf("Invalid input. Enter a whole number from %ld to %ld.\n", min, max);
     }
 }
-/* Returns the array position of an account, or -1 */
-int findAccount(const struct Account list[], int count, int accNo)
-{
+
+int isBlank(const char *s) {
+    while (*s) {
+        if (!isspace((unsigned char)*s)) return 0;
+        s++;
+    }
+    return 1;
+}
+
+int findAccount(int accNo) {
     int i;
-    for (i = 0; i < count; i++) {
-        if (list[i].accNo == accNo) {
-            return i;
-        }
+    for (i = 0; i < accountCount; i++) {
+        if (accounts[i].accNo == accNo) return i;
     }
     return -1;
 }
-/* Asks for an account number; returns NULL if it does not exist */
-struct Account *askAccount(struct Account list[], int count, const char *prompt)
 
-{
-    int accNo = (int)readNumber(prompt, 1, 999999);
-    int i = findAccount(list, count, accNo);
-    if (i == -1) {
-        printf("Account not found.\n");
-        return NULL;
+void saveAccounts(void) {
+    FILE *fp = fopen(TEMP_FILE, "wb");
+    if (fp == NULL) {
+        printf("Warning: Could not save account records.\n");
+        return;
     }
-    return &list[i];
+    if (fwrite(&accountCount, sizeof accountCount, 1, fp) != 1 ||
+        fwrite(accounts, sizeof(struct Account), (size_t)accountCount, fp) !=
+            (size_t)accountCount) {
+        printf("Warning: Error while writing account records.\n");
+        fclose(fp);
+        remove(TEMP_FILE);
+        return;
+    }
+    fclose(fp);
+    if (rename(TEMP_FILE, DATA_FILE) != 0) {
+        printf("Warning: Could not replace the data file.\n");
+        remove(TEMP_FILE);
+    }
 }
-void createAccount(struct Account list[], int *count)
-{
+
+void loadAccounts(void) {
+    FILE *fp = fopen(DATA_FILE, "rb");
+    int savedCount;
+    if (fp == NULL) return; /* First run: no saved file yet. */
+    if (fread(&savedCount, sizeof savedCount, 1, fp) != 1 ||
+        savedCount < 0 || savedCount > MAX_ACCOUNTS) {
+        printf("Data file is invalid. Starting with an empty list.\n");
+        fclose(fp);
+        return;
+    }
+    if (fread(accounts, sizeof(struct Account), (size_t)savedCount, fp) !=
+        (size_t)savedCount) {
+        printf("Data file is incomplete. Starting with an empty list.\n");
+        memset(accounts, 0, sizeof accounts);
+        fclose(fp);
+        return;
+    }
+    accountCount = savedCount;
+    fclose(fp);
+}
+
+int askAccount(const char *prompt) {
+    int accNo = (int)readLong(prompt, 1, 999999);
+    int index = findAccount(accNo);
+    if (index == -1) printf("Account number not found.\n");
+    return index;
+}
+
+void createAccount(void) {
     struct Account *a;
-    if (*count == MAX_ACCOUNTS) {
-         printf("Bank is full. No more accounts can be added.\n");
-         return;
+    char name[NAME_LEN];
+    if (accountCount >= MAX_ACCOUNTS) {
+        printf("Account limit reached.\n");
+        return;
     }
-    a = &list[*count];
     do {
-         printf("Enter customer name: ");
-         readLine(a->name, NAME_LEN);
-    } while (strspn(a->name, " ") == strlen(a->name));
-    a->balance = readNumber("Enter opening deposit (min 500): ",
-                             MIN_BALANCE, MAX_AMOUNT);
-    a->accNo = FIRST_ACC_NO + *count;
-    (*count)++;
-    printf("Account created. Account number: %d\n", a->accNo);
-}
-void deposit(struct Account list[], int count)
-{
-    struct Account *a = askAccount(list, count, "Enter account number: ");
-    if (a == NULL) {
-         return;
-    }
-    a->balance += readNumber("Enter amount to deposit: ", 1, MAX_AMOUNT);
-    printf("Deposit successful. Balance: Rs. %ld\n", a->balance);
-}
-void withdraw(struct Account list[], int count)
-{
-    long amount;
-    struct Account *a = askAccount(list, count, "Enter account number: ");
-    if (a == NULL) {
-         return;
-    }
-    amount = readNumber("Enter amount to withdraw: ", 1, MAX_AMOUNT);
-    if (amount > a->balance - MIN_BALANCE) {
-         printf("Insufficient balance. Rs. %d must remain.\n", MIN_BALANCE);
-         return;
-    }
-    a->balance -= amount;
-    printf("Withdrawal successful. Balance: Rs. %ld\n", a->balance);
-}
-void transferMoney(struct Account list[], int count)
-{
-    long amount;
-    struct Account *from, *to;
-    from = askAccount(list, count, "From account number: ");
-    if (from == NULL) {
-         return;
-    }
-    to = askAccount(list, count, "To account number: ");
-    if (to == NULL) {
-         return;
-    }
-    if (from == to) {
-         printf("Both account numbers are the same.\n");
-         return;
-    }
-    amount = readNumber("Enter amount to transfer: ", 1, MAX_AMOUNT);
-    if (amount > from->balance - MIN_BALANCE) {
-         printf("Insufficient balance. Rs. %d must remain.\n", MIN_BALANCE);
+        readLine("Enter customer name: ", name, sizeof name);
+        if (isBlank(name)) printf("Name cannot be empty.\n");
+    } while (isBlank(name));
 
-          return;
-      }
-      from->balance -= amount;
-      to->balance += amount;
-      printf("Transfer successful.\n");
+    a = &accounts[accountCount];
+    a->accNo = FIRST_ACC_NO;
+    if (accountCount > 0) a->accNo = accounts[accountCount - 1].accNo + 1;
+    strncpy(a->name, name, NAME_LEN - 1);
+    a->name[NAME_LEN - 1] = '\0';
+    a->balance = readLong("Enter opening deposit (minimum Rs.500): ",
+                          MIN_BALANCE, MAX_AMOUNT);
+    accountCount++;
+    saveAccounts();
+    printf("Account created successfully. Account number: %d\n", a->accNo);
 }
-void showAccount(struct Account list[], int count)
-{
-    struct Account *a = askAccount(list, count, "Enter account number: ");
-    if (a != NULL) {
-         printf("Account No : %d\n", a->accNo);
-         printf("Name       : %s\n", a->name);
-         printf("Balance    : Rs. %ld\n", a->balance);
+
+void depositMoney(void) {
+    int i = askAccount("Enter account number: ");
+    long amount;
+    if (i == -1) return;
+    amount = readLong("Enter deposit amount: ", 1, MAX_AMOUNT);
+    if (accounts[i].balance > MAX_AMOUNT - amount) {
+        printf("Transaction rejected: balance limit would be exceeded.\n");
+        return;
     }
+    accounts[i].balance += amount;
+    saveAccounts();
+    printf("Deposit successful. New balance: Rs.%ld\n", accounts[i].balance);
 }
-void showAll(const struct Account list[], int count)
-{
+
+void withdrawMoney(void) {
+    int i = askAccount("Enter account number: ");
+    long amount;
+    if (i == -1) return;
+    amount = readLong("Enter withdrawal amount: ", 1, MAX_AMOUNT);
+    if (accounts[i].balance - amount < MIN_BALANCE) {
+        printf("Transaction rejected. Minimum balance Rs.%ld must remain.\n",
+               MIN_BALANCE);
+        return;
+    }
+    accounts[i].balance -= amount;
+    saveAccounts();
+    printf("Withdrawal successful. New balance: Rs.%ld\n", accounts[i].balance);
+}
+
+void transferMoney(void) {
+    int from = askAccount("Enter sender account number: ");
+    int to;
+    long amount;
+    if (from == -1) return;
+    to = askAccount("Enter receiver account number: ");
+    if (to == -1) return;
+    if (from == to) {
+        printf("Transfer rejected. Sender and receiver must be different.\n");
+        return;
+    }
+    amount = readLong("Enter transfer amount: ", 1, MAX_AMOUNT);
+    if (accounts[from].balance - amount < MIN_BALANCE) {
+        printf("Transfer rejected. Minimum balance Rs.%ld must remain.\n",
+               MIN_BALANCE);
+        return;
+    }
+    if (accounts[to].balance > MAX_AMOUNT - amount) {
+        printf("Transfer rejected. Receiver balance limit would be exceeded.\n");
+        return;
+    }
+    accounts[from].balance -= amount;
+    accounts[to].balance += amount;
+    saveAccounts();
+    printf("Transfer successful.\n");
+    printf("Sender balance: Rs.%ld | Receiver balance: Rs.%ld\n",
+           accounts[from].balance, accounts[to].balance);
+}
+
+void checkBalance(void) {
+    int i = askAccount("Enter account number: ");
+    if (i == -1) return;
+    printf("\nAccount number : %d\nCustomer name  : %s\nBalance        : Rs.%ld\n",
+           accounts[i].accNo, accounts[i].name, accounts[i].balance);
+}
+
+void displayAll(void) {
     int i;
-    if (count == 0) {
-         printf("No accounts yet.\n");
-         return;
+    if (accountCount == 0) {
+        printf("No accounts available.\n");
+        return;
     }
-    printf("\n%-8s %-20s %s\n", "Acc No", "Name", "Balance (Rs.)");
-    for (i = 0; i < count; i++) {
-         printf("%-8d %-20s %ld\n", list[i].accNo, list[i].name, list[i].balance);
+    printf("\n%-12s %-25s %s\n", "Account No.", "Customer Name", "Balance");
+    printf("------------------------------------------------------\n");
+    for (i = 0; i < accountCount; i++) {
+        printf("%-12d %-25s Rs.%ld\n", accounts[i].accNo,
+               accounts[i].name, accounts[i].balance);
     }
 }
-int main(void)
-{
-    struct Account list[MAX_ACCOUNTS];
-    int count = 0;
+
+void showMenu(void) {
+    printf("\n========== BANK ACCOUNT MANAGEMENT SYSTEM ==========\n");
+    printf("1. Create account\n");
+    printf("2. Deposit money\n");
+    printf("3. Withdraw money\n");
+    printf("4. Transfer money\n");
+    printf("5. Check balance\n");
+    printf("6. Display all accounts\n");
+    printf("7. Exit\n");
+}
+
+int main(void) {
     int choice;
+    loadAccounts();
+    printf("Loaded %d saved account(s).\n", accountCount);
     do {
-         printf("\n===== BANK ACCOUNT MANAGEMENT =====\n");
-         printf("1. Create Account\n");
-         printf("2. Deposit\n");
-         printf("3. Withdraw\n");
-         printf("4. Transfer Money\n");
-         printf("5. Check Balance\n");
-         printf("6. Display All Accounts\n");
-         printf("7. Exit\n");
-         choice = (int)readNumber("Enter your choice: ", 1, 7);
-         switch (choice) {
-         case 1: createAccount(list, &count); break;
-         case 2: deposit(list, count); break;
-         case 3: withdraw(list, count); break;
-         case 4: transferMoney(list, count); break;
-         case 5: showAccount(list, count); break;
-         case 6: showAll(list, count); break;
-         case 7: printf("Thank you for banking with us!\n"); break;
-         }
+        showMenu();
+        choice = (int)readLong("Enter your choice (1-7): ", 1, 7);
+        switch (choice) {
+            case 1: createAccount(); break;
+            case 2: depositMoney(); break;
+            case 3: withdrawMoney(); break;
+            case 4: transferMoney(); break;
+            case 5: checkBalance(); break;
+            case 6: displayAll(); break;
+            case 7: saveAccounts(); printf("Thank you. Data saved. Goodbye!\n"); break;
+        }
     } while (choice != 7);
     return 0;
 }

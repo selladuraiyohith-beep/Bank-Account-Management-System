@@ -1,12 +1,11 @@
 CC = gcc
 CFLAGS = -std=c99 -Wall -Wextra -pedantic
 TARGET = bank
-SOURCE = bank_account.c
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCE)
-	$(CC) $(CFLAGS) $(SOURCE) -o $(TARGET)
+$(TARGET): bank_account.c
+	$(CC) $(CFLAGS) bank_account.c -o $(TARGET)
 
 clean:
-	rm -f $(TARGET) $(TARGET).exe
+	rm -f $(TARGET) $(TARGET).exe accounts.dat accounts.tmp
